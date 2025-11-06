@@ -1,0 +1,874 @@
+import Admin from "../../models/superAdminModels/admin.model.js";
+import PendingAdmin from "../../models/superAdminModels/pendingAdmin.model.js";
+import { sendAdminOtp } from "../../Utils/AuthEmails/adminRegisterEmail.js";
+import { sendAdminSuccessEmail } from "../../Utils/AuthEmails/adminRegisterSuccessMail.js";
+import AdminOtpVerifyEmail from "../../Utils/AuthEmails/adminOtpVerification.js";
+import AdminPasswordResetEmail from "../../Utils/AuthEmails/sendAdminResetPasswordEmail.js";
+import mongoose from "mongoose";
+import jwt from "jsonwebtoken";
+
+
+const generateAccessAndRefreshToken = async (adminId) => {
+  try {
+    const admin = await Admin.findById(adminId);
+    const accessToken = admin.generateAccessToken();
+    const refreshToken = admin.generateRefreshToken();
+    admin.refreshToken = refreshToken;
+    await admin.save({ validateBeforeSave: false });
+    return { accessToken, refreshToken };
+  } catch (error) {
+    throw new Error("Token generation failed");
+  }
+};
+const registerAdmin = async (req, res) => {
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const { fullName, email, designation, password, confirmPassword } = req.body;
+
+    // 1️⃣ Validate required fields
+    if (!fullName || !email || !designation || !password || !confirmPassword) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({
+        success: false,
+        message: "All fields are required",
+      });
+    }
+
+    // 2️⃣ Validate password match
+    if (password !== confirmPassword) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({
+        success: false,
+        message: "Passwords do not match",
+      });
+    }
+
+    // 3️⃣ Block if Admin already exists
+    const existingAdmin = await Admin.countDocuments().session(session);
+    if (existingAdmin > 0) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({
+        success: false,
+        message: "An Admin already exists. You cannot create another one.",
+      });
+    }
+
+    // 4️⃣ Block if any PendingAdmin exists
+    const pendingCount = await PendingAdmin.countDocuments().session(session);
+    if (pendingCount > 0) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({
+        success: false,
+        message:
+          "An Admin registration is already in progress. Please complete OTP verification.",
+      });
+    }
+
+    // 5️⃣ Generate 6-digit OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
+    // Create pendingAdmin entry inside session
+    const [pendingAdmin] = await PendingAdmin.create(
+      [
+        {
+          fullName,
+          email,
+          designation,
+          password, // 🔒 hashed in schema
+          otp, // 🔒 hashed in schema
+          otpExpiresAt: Date.now() + 5 * 60 * 1000, // 5 min expiry
+        },
+      ],
+      { session }
+    );
+
+    // 6️⃣ Try sending OTP email
+    try {
+      const emailResponse = await sendAdminOtp(pendingAdmin, otp);
+      if (!emailResponse.success) {
+        throw new Error("Failed to send OTP email");
+      }
+    } catch (emailError) {
+      // rollback if email fails
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(500).json({
+        success: false,
+        message: "OTP email could not be sent. Registration aborted.",
+        error: emailError.message,
+      });
+    }
+
+    // 7️⃣ Commit transaction only if email + DB insert succeeded
+    await session.commitTransaction();
+    session.endSession();
+
+    // 8️⃣ Generate short-lived token
+    const otpToken = pendingAdmin.generateOtpToken();
+
+    return res.status(201).json({
+      success: true,
+      message: "OTP sent successfully. Please verify to complete registration.",
+      otpToken, // short-lived JWT (contains pendingAdmin._id)
+    });
+  } catch (error) {
+    await session.abortTransaction();
+    session.endSession();
+    console.error("registerAdmin error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error during admin registration",
+      error: error.message,
+    });
+  }
+};
+const verifyAdminOtp = async (req, res) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const { otp } = req.body;
+    const pendingAdmin = req.pendingAdmin; // ✅ injected by middleware
+
+    // 🔒 Check OTP validity
+    const isOtpValid = await pendingAdmin.isOtpCorrect(otp);
+    if (!isOtpValid || pendingAdmin.otpExpiresAt < Date.now()) {
+      await session.abortTransaction();
+      session.endSession();
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid or expired OTP" });
+    }
+
+    // 🚫 Ensure no Admin already exists
+    const adminExists = await Admin.countDocuments().session(session);
+    if (adminExists > 0) {
+      await session.abortTransaction();
+      session.endSession();
+      return res
+        .status(400)
+        .json({ success: false, message: "Admin already exists" });
+    }
+
+    // ✅ Create Admin from PendingAdmin
+    const newAdmin = new Admin({
+      fullName: pendingAdmin.fullName,
+      email: pendingAdmin.email,
+      designation: pendingAdmin.designation,
+      password: pendingAdmin.password, // already hashed
+    });
+    await newAdmin.save({ session });
+
+    // 🗑️ Delete PendingAdmin doc after success
+    await PendingAdmin.deleteOne({ _id: pendingAdmin._id }).session(session);
+
+    await session.commitTransaction();
+    session.endSession();
+
+    // 📩 Send success email (not blocking transaction)
+    sendAdminSuccessEmail().catch((err) =>
+      console.error("Email sending failed:", err)
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Admin verified & created successfully",
+      admin: {
+        id: newAdmin._id,
+        fullName: newAdmin.fullName,
+        email: newAdmin.email,
+        designation: newAdmin.designation,
+      },
+    });
+  } catch (error) {
+    await session.abortTransaction();
+    session.endSession();
+    return res
+      .status(500)
+      .json({ success: false, message: "Server error", error: error.message });
+  }
+};
+const loginAdmin = async (req,res) => {
+    try {
+    const { email, password } = req.body;
+
+    // Validate input
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Email or password is missing !!",
+      });
+    }
+
+    // Find subAdmin by email
+    const admin = await Admin.findOne({ email });
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "Email is not in use !!",
+      });
+    }
+    // Compare password
+    const isPasswordCorrect = await admin.isPasswordCorrect(password);
+    if (!isPasswordCorrect) {
+      return res.status(401).json({
+        success: false,
+        message: "Password is incorrect !!",
+      });
+    }
+
+    // Send OTP on email
+    const sendOtp = await AdminOtpVerifyEmail(admin);
+    if (!sendOtp.success) {
+      return res.status(500).json({
+        success: false,
+        message: "Failed to send OTP. Please try again !!",
+      });
+    }
+
+    // Generate short-lived OTP token
+    const otpToken = await admin.generateOtpToken();
+
+    // Success response
+    return res.status(200).json({
+      success: true,
+      message: "OTP sent to your provided email !!",
+      data:{
+        id: admin._id,
+        email: admin.email,
+        otpToken
+      }
+    });
+  } catch (error) {
+    console.error("Error in login SubAdmin !!", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error !!",
+      error: error.message,
+    });
+  }
+};
+const verifyAdmin = async (req, res) => {
+  try {
+    const { otp } = req.body;
+    const adminId = req.adminId; // Set from verifyOtp middleware
+
+    // 🔹 Basic validation
+    if (!otp) {
+      return res.status(400).json({
+        success: false,
+        message: "OTP is required for verification",
+      });
+    }
+    if (!adminId) {
+      return res.status(400).json({
+        success: false,
+        message: "Admin identifier missing. Cannot verify OTP",
+      });
+    }
+
+    // 🔹 Find admin
+    const admin = await Admin.findById(adminId);
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "Admin not found. Please request OTP again.",
+      });
+    }
+
+
+    // 🧠 STEP 1: Brute-force protection (limit 3 wrong attempts)
+    if (admin.otpBlockedUntil && admin.otpBlockedUntil > new Date()) {
+      const remaining = Math.ceil(
+        (admin.otpBlockedUntil - new Date()) / 60000
+      );
+      return res.status(429).json({
+        success: false,
+        message: `Account temporarily blocked due to multiple wrong OTPs. Try again after ${remaining} minute(s).`,
+      });
+    }
+
+    
+    // 🔐 STEP 2: Verify OTP correctness
+    const isOtpValid = await admin.isOtpCorrect(otp);
+
+    // ❌ Invalid OTP
+    if (!isOtpValid) {
+      admin.otpAttemptCount += 1;
+
+      // 🚫 Block after 3 failed attempts
+      if (admin.otpAttemptCount >= 3) {
+        admin.otpBlockedUntil = new Date(Date.now() + 15 * 60 * 1000); // block for 15 mins
+        admin.otpAttemptCount = 0; // reset counter
+      }
+
+      await admin.save({ validateBeforeSave: false });
+
+      return res.status(401).json({
+        success: false,
+        message: "Invalid or expired OTP. Please try again.",
+      });
+    }
+
+    // ✅ STEP 3: OTP verified successfully → clear security fields
+    admin.otp = null;
+    admin.otpExpiresAt = null;
+    admin.otpAttemptCount = 0;
+    admin.otpBlockedUntil = null;
+
+    
+    // 🎟️ STEP 4: Generate Tokens (unchanged logic)
+    const { accessToken, refreshToken } = await generateAccessAndRefreshToken(
+      admin._id
+    );
+    admin.refreshToken = refreshToken;
+    await admin.save({ validateBeforeSave: false });
+
+    const isProd = process.env.NODE_ENV === "production";
+    const cookieOptions = {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: isProd ? "None" : "Lax",
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    };
+
+    // ✅ Send success response with tokens in body AND cookies
+    return res
+      .status(200)
+      .cookie("accessToken", accessToken, cookieOptions)
+      .cookie("refreshToken", refreshToken, cookieOptions)
+      .json({
+        success: true,
+        message: "OTP verified successfully. Logged in.",
+        accessToken,  // ✅ Added for frontend to store in localStorage
+        refreshToken, // ✅ Added for frontend to store in localStorage
+        data: {
+          id: admin._id,
+          fullName: admin.fullName,
+          email: admin.email,
+        },
+      });
+  } catch (error) {
+    console.error("OTP Verification error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error while verifying OTP.",
+      error: error.message,
+    });
+  }
+};
+const resendAdminOtp = async (req, res) => {
+  try {
+    const adminId = req.adminId; // From verifyOtp middleware
+
+    if (!adminId) {
+      return res.status(400).json({
+        success: false,
+        message: "Admin identifier missing. Cannot resend OTP",
+      });
+    }
+
+    const admin = await Admin.findById(adminId);
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "Admin not found. Please login again",
+      });
+    }
+
+    // 🛡️ Prevent resend spam — 1 OTP every 60 seconds
+    if (
+      admin.lastOtpSentAt &&
+      Date.now() - admin.lastOtpSentAt.getTime() < 60 * 1000
+    ) {
+      return res.status(429).json({
+        success: false,
+        message: "You can request a new OTP only once every 60 seconds.",
+      });
+    }
+
+    // 📩 Send new OTP
+    const sendOtp = await AdminOtpVerifyEmail(admin);
+    if (!sendOtp.success) {
+      return res.status(500).json({
+        success: false,
+        message: "Failed to send OTP. Please try again !!",
+      });
+    }
+
+    // ✅ Update timestamp
+    admin.lastOtpSentAt = new Date();
+    await admin.save({ validateBeforeSave: false });
+
+    return res.status(200).json({
+      success: true,
+      message: "A new OTP has been sent to your registered email !!",
+    });
+  } catch (error) {
+    console.error("Error in resendAdminOtp:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error !!",
+      error: error.message,
+    });
+  }
+};
+// const verifyAdmin = async (req,res) => {
+//     try {
+//     const { otp } = req.body;
+//     const adminId = req.adminId; // set from middleware (decoded otpToken)
+
+//     //Validate OTP presence
+//     if (!otp) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "OTP is required for verification",
+//       });
+//     }
+
+//     if (!adminId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Admin identifier missing. Cannot verify OTP",
+//       });
+//     }
+
+//     //Find the user by ID
+//     const admin = await Admin.findById(adminId);
+//     if (!admin) {
+//       return res.status(404).json({
+//         success: false,
+//         message: "Admin not found. Please request OTP again.",
+//       });
+//     }
+
+//     // Verify OTP using model method (handles expiration internally)
+//     const isOtpValid = await admin.isOtpCorrect(otp);
+//     if (!isOtpValid) {
+//       return res.status(401).json({
+//         success: false,
+//         message: "Invalid or expired OTP. Please request a new one.",
+//       });
+//     }
+
+//     //OTP verified → clear OTP
+//     admin.otp = null;
+//     admin.otpExpiresAt = null;
+
+//     //Generate Access & Refresh Tokens
+//     const { accessToken, refreshToken } = await generateAccessAndRefreshToken(
+//       admin._id
+//     );
+
+//     //Save refreshToken in DB (skip validation)
+//     admin.refreshToken = refreshToken;
+//     await admin.save({ validateBeforeSave: false });
+
+//     //Set cookies (secure & httpOnly)
+//     const isProd = process.env.NODE_ENV === "production";
+//     const options = {
+//       httpOnly: true,
+//       secure: isProd, // secure cookies only in production
+//       sameSite: isProd ? "None" : "Lax",
+//       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+//     };
+
+//     //Respond with success, tokens in cookies & user info
+//     return res
+//       .status(200)
+//       .cookie("accessToken", accessToken, options)
+//       .cookie("refreshToken", refreshToken, options)
+//       .json({
+//         success: true,
+//         message: "OTP verified successfully. Logged in.",
+//         data:{
+//           id: admin._id,
+//           fullName: admin.fullName,
+//           email: admin.email,
+//         }
+//       });
+//   } catch (error) {
+//     console.error("Otp Verification error :", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: "Internal server error !!",
+//       error: error.message,
+//     });
+//   }
+// };
+// const resendAdminOtp = async (req,res) => {
+//     try {
+//     const adminId = req.adminId; // set from middleware (decoded otpToken)
+
+//     // Ensure subAdminId is present
+//     if (!adminId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Admin identifier missing. Cannot resend OTP",
+//       });
+//     }
+
+//     // Find subAdmin
+//     const admin = await Admin.findById(subAdminId);
+//     if (!admin) {
+//       return res.status(404).json({
+//         success: false,
+//         message: "Admin not found. Please login again",
+//       });
+//     }
+
+//     // Send new OTP
+//     const sendOtp = await AdminOtpVerifyEmail(admin);
+//     if (!sendOtp.success) {
+//       return res.status(500).json({
+//         success: false,
+//         message: "Failed to send OTP. Please try again !!",
+//       });
+//     }
+
+//     return res.status(200).json({
+//       success: true,
+//       message: "A new OTP has been sent to your registered email !!",
+//     });
+//   } catch (error) {
+//     console.error("Error in resendOtp:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: "Internal server error !!",
+//       error: error.message,
+//     });
+//   }
+// };
+const refreshAccessToken = async (req, res) => {
+  const incomingRefreshToken =
+    req.cookies?.refreshToken || req.body.refreshToken;
+
+  if (!incomingRefreshToken) {
+    return res.status(401).json({
+      success: false,
+      message: "Unauthorized: No refresh token provided",
+    });
+  }
+
+  try {
+    // 1️⃣ Verify refresh token
+    const decodedToken = jwt.verify(
+      incomingRefreshToken,
+      process.env.REFRESH_TOKEN_SECRET
+    );
+
+    // 2️⃣ Find user
+    const admin = await Admin.findById(decodedToken?._id);
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "Admin  not found",
+      });
+    }
+
+    // 3️⃣ Check if incoming refresh token matches DB
+    if (admin.refreshToken !== incomingRefreshToken) {
+      return res.status(403).json({
+        success: false,
+        message: "Refresh token has already been used or is invalid",
+      });
+    }
+
+    // 4️⃣ Generate new access & refresh tokens
+    const { accessToken, refreshToken } =
+      await generateAccessAndRefreshToken(admin._id);
+
+    // 5️⃣ Save new refresh token in DB (invalidate old one)
+    admin.refreshToken = refreshToken;
+    await admin.save({ validateBeforeSave: false });
+
+    // 6️⃣ Send new tokens
+    const isProd = process.env.NODE_ENV === "production";
+    const options = {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: isProd ? "None" : "Lax",
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    };
+
+    return res
+      .status(200)
+      .cookie("accessToken", accessToken, options)
+      .cookie("refreshToken", refreshToken, options)
+      .json({
+        success: true,
+        message: "New access and refresh tokens issued",
+        accessToken,
+        refreshToken,
+      });
+  } catch (error) {
+    console.error("❌ refreshAccessToken error:", error.message);
+    return res.status(403).json({
+      success: false,
+      message: "Invalid or expired refresh token",
+      error: error.message,
+    });
+  }
+};
+const forgotAdminPassword = async (req,res) => {
+    try {
+    const { email } = req.body;
+
+    // ✅ Validate email presence
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: "Email is required",
+      });
+    }
+
+    // ✅ Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    if (!emailRegex.test(email)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid email format",
+      });
+    }
+
+    // ✅ Find user by email
+    const admin = await Admin.findOne({ email });
+
+    if (!admin) {
+      return res.status(500).json({
+        success: false,
+        message: "No user registered with this email",
+      });
+    }
+
+    // ✅ Send reset email or OTP only if user is verified
+    const result = await AdminPasswordResetEmail(admin); // handles OTP or token generation & sending
+    if (result.success) {
+      return res.status(200).json({
+        success: true,
+        message: "Reset Email sent Successfully",
+      });
+    } else {
+      return res.status(500).json({
+        success: false,
+        message: "Failed to send reset email. Please try again later.",
+      });
+    }
+
+  } catch (error) {
+    console.error("Forgot password error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+const resetAdminPassword = async (req,res) => {
+      try {
+    const { password, confirmPassword } = req.body;
+    const { token } = req.params; // ⬅️ Get token from URL params
+
+    // ✅ Validate required fields
+    if (!token || !password || !confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Token, password, and confirmPassword are required.",
+      });
+    }
+
+    // ✅ Validate password format
+    const passwordRegex =
+      /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+    if (!passwordRegex.test(password)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Password must be at least 8 characters long and include at least one uppercase letter, one lowercase letter, one number, and one special character.",
+      });
+    }
+
+    // ✅ Check password match
+    if (password !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Password and confirmPassword do not match.",
+      });
+    }
+
+    // ✅ Verify token
+    let payload;
+    try {
+      payload = jwt.verify(token, process.env.RESET_PASSWORD_SECRET);
+    } catch (err) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired token.",
+      });
+    }
+
+    // ✅ Find user by token payload
+    const admin = await Admin.findById(payload.id);
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "Admin not found.",
+      });
+    }
+
+    // ✅ Update and hash new password (will trigger pre-save middleware)
+    admin.password = password;
+    await admin.save();
+
+    return res.status(200).json({
+      success: true,
+      message:"Password has been reset successfully !!, Now you can Login",
+    });
+  } catch (error) {
+    console.error("Reset password error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error.",
+    });
+  }
+};
+const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+
+    const adminId = req.adminId; // set from auth middleware
+    if(!adminId){
+      return res.status(401).json({
+         success: false,
+          message: "Unauthorized. Admin ID missing !!",
+      })
+    }
+    // Validate input presence
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "All fields are required",
+      });
+    }
+
+    // Get user from request
+    const admin = await Admin.findById(adminId);
+    if (!admin) {
+      return res.status(401).json({
+        success: false,
+        message: "Admin not found",
+      });
+    }
+
+    // Check current password
+    const isPasswordCorrect = await admin.isPasswordCorrect(currentPassword);
+    if (!isPasswordCorrect) {
+      return res.status(401).json({
+        success: false,
+        message: "Current password is incorrect",
+      });
+    }
+
+    // Validate new password strength
+    const passwordRegex =
+      /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/;
+    if (!passwordRegex.test(newPassword)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "New password must be at least 8 characters long and include uppercase, lowercase, number, and special character",
+      });
+    }
+
+    // Check new vs confirm
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "New password and confirm password do not match",
+      });
+    }
+
+    // Update password (hashed via pre-save hook)
+    admin.password = newPassword;
+    await admin.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Password changed successfully",
+    });
+  } catch (error) {
+    console.error("Change password error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+const logOutAdmin = async (req,res) => {
+    try {
+    const adminId = req.adminId; // set from auth middleware (decoded token)
+
+    if (!adminId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized. SubAdmin ID missing !!",
+      });
+    }
+
+    // ✅ Find and clear refreshToken
+    const admin = await Admin.findById(adminId);
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "SubAdmin not found !!",
+      });
+    }
+
+    admin.refreshToken = null;
+    await admin.save({ validateBeforeSave: false });
+
+    // ✅ Clear cookies
+    const isProd = process.env.NODE_ENV === "production";
+    const options = {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: isProd ? "None" : "Lax",
+    };
+
+    return res
+      .status(200)
+      .clearCookie("accessToken", options)
+      .clearCookie("refreshToken", options)
+      .json({
+        success: true,
+        message: "Logged out successfully !!",
+      });
+  } catch (error) {
+    console.error("Error in logOutSubAdmin:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error !!",
+      error: error.message,
+    });
+  }
+};
+
+
+export { 
+  registerAdmin, 
+  verifyAdminOtp,
+  loginAdmin,
+  verifyAdmin,
+  resendAdminOtp,
+  refreshAccessToken,
+  forgotAdminPassword,
+  resetAdminPassword,
+  changePassword,
+  logOutAdmin 
+};

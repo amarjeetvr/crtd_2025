@@ -1,0 +1,292 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
+
+.notification-container {
+  font-family: 'Poppins', sans-serif;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+  background: #ffffff;
+  min-height: 100vh;
+}
+
+.notification-header {
+  position: relative;
+  margin-bottom: 40px;
+  padding: 30px 0;
+  border-bottom: 3px solid #2563EB;
+}
+
+.notification-title {
+  font-size: 32px;
+  font-weight: 600;
+  color: #2563EB;
+  margin: 0;
+  margin-bottom: 8px;
+}
+
+.notification-subtitle {
+  font-size: 16px;
+  color: #64748b;
+  font-weight: 400;
+  margin-bottom: 20px;
+}
+
+.live-updates-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: absolute;
+  top: 30px;
+  right: 0;
+}
+
+.live-dot {
+  width: 10px;
+  height: 10px;
+  background-color: #10b981;
+  border-radius: 50%;
+  animation: pulse 2s infinite;
+}
+
+.live-text {
+  font-size: 14px;
+  color: #10b981;
+  font-weight: 500;
+}
+
+@keyframes pulse {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 10px rgba(16, 185, 129, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+.notification-content {
+  padding: 20px 0;
+}
+
+.notification-card-container {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(450px, 1fr));
+  gap: 30px;
+  margin-bottom: 40px;
+}
+
+.notification-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  transition: all 0.3s ease;
+}
+
+.notification-card:hover {
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  transform: translateY(-2px);
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.card-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.card-icon.orange {
+  background-color: #fff7ed;
+  color: #ea580c;
+}
+
+.card-icon.green {
+  background-color: #ecfdf5;
+  color: #059669;
+}
+
+.card-info {
+  flex: 1;
+}
+
+.card-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #1f2937;
+  margin: 0;
+  margin-bottom: 4px;
+}
+
+.card-description {
+  font-size: 14px;
+  color: #6b7280;
+  margin: 0;
+  font-weight: 400;
+}
+
+.card-stats {
+  margin-bottom: 24px;
+}
+
+.stat-number {
+  font-size: 36px;
+  font-weight: 700;
+  color: #1f2937;
+  margin-bottom: 12px;
+}
+
+.progress-bar {
+  width: 100%;
+  height: 8px;
+  background-color: #f3f4f6;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+
+.orange-progress {
+  background-color: #ea580c;
+  width: 65%;
+}
+
+.green-progress {
+  background-color: #059669;
+  width: 100%;
+}
+
+.card-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.action-button {
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  border: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Poppins', sans-serif;
+}
+
+.action-button.secondary {
+  background-color: transparent;
+  color: #6b7280;
+  border: 1px solid #d1d5db;
+}
+
+.action-button.secondary:hover {
+  background-color: #f9fafb;
+  color: #374151;
+}
+
+.action-button.primary {
+  background-color: #ea580c;
+  color: white;
+  border: 1px solid #ea580c;
+}
+
+.action-button.primary:hover {
+  background-color: #dc2626;
+  border-color: #dc2626;
+}
+
+.action-button:active {
+  transform: scale(0.98);
+}
+
+/* Responsive Design */
+@media (max-width: 1024px) {
+  .notification-card-container {
+    grid-template-columns: 1fr;
+  }
+  
+  .notification-container {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 768px) {
+  .notification-title {
+    font-size: 24px;
+  }
+  
+  .notification-subtitle {
+    font-size: 14px;
+  }
+  
+  .live-updates-indicator {
+    position: static;
+    justify-content: flex-start;
+    margin-top: 16px;
+  }
+  
+  .notification-card {
+    padding: 20px;
+  }
+  
+  .card-actions {
+    flex-direction: column;
+    gap: 12px;
+  }
+  
+  .action-button {
+    width: 100%;
+    justify-content: center;
+  }
+  
+  .stat-number {
+    font-size: 28px;
+  }
+}
+
+@media (max-width: 480px) {
+  .notification-header {
+    padding: 20px 0;
+  }
+  
+  .notification-title {
+    font-size: 20px;
+  }
+  
+  .card-header {
+    flex-direction: column;
+    text-align: center;
+    gap: 12px;
+  }
+  
+  .card-info {
+    text-align: center;
+  }
+  
+  .notification-card {
+    padding: 16px;
+  }
+}

@@ -1,0 +1,72 @@
+name: Deploy Fullstack App to Ubuntu Server
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v3
+
+    - name: Setup SSH Key
+      run: |
+        echo "${{ secrets.PEM_KEY }}" > private_key.pem
+        chmod 600 private_key.pem
+
+    - name: Debug secret values (masked)
+      run: |
+        echo "Deploying to: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}"
+
+    # Rsync frontend
+    - name: Upload Frontend via rsync
+      run: |
+        rsync -avz -e "ssh -i private_key.pem -o StrictHostKeyChecking=no" \
+        ./frontend "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}:/home/ubuntu/my-projects/crtd_2025/"
+
+    # Rsync backend
+    - name: Upload Backend via rsync
+      run: |
+        rsync -avz -e "ssh -i private_key.pem -o StrictHostKeyChecking=no" \
+        ./backend "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}:/home/ubuntu/my-projects/crtd_2025/"
+
+    # ✅ Install backend dependencies
+    - name: Install Backend Dependencies
+      run: |
+        ssh -i private_key.pem -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} << 'EOF'
+          cd /home/ubuntu/my-projects/crtd_2025/backend
+          npm install
+        EOF
+
+    # ✅ Install frontend dependencies
+    - name: Install Frontend Dependencies
+      run: |
+        ssh -i private_key.pem -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} << 'EOF'
+          cd /home/ubuntu/my-projects/crtd_2025/frontend
+          npm install
+        EOF
+
+    # ✅ Start both frontend and backend using PM2 in dev mode
+    - name: Start Frontend and Backend with PM2
+      run: |
+        ssh -i private_key.pem -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} << 'EOF'
+          cd /home/ubuntu/my-projects/crtd_2025
+
+          # === FRONTEND ===
+          cd frontend
+          pm2 delete frontend-dev || true
+          pm2 start npm --name frontend-dev -- run dev -- --host 0.0.0.0 --port 5174
+          cd ..
+
+          # === BACKEND ===
+          cd backend
+          pm2 delete backend-dev || true
+          pm2 start npm --name backend-dev -- run dev -- --host 0.0.0.0 --port 3000
+          cd ..
+
+          # Save PM2 process list
+          pm2 save
+        EOF

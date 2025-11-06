@@ -1,0 +1,15 @@
+// payment
+// POST to http://localhost:5000/api/payment/create-order
+
+// {
+//   "amount": 1000
+// }
+
+// POST to /verify-payment
+
+// useEffect(() => {
+//   fetch('/api/admin/webhooks')
+//     .then(res => res.json())
+//     .then((data) => setLogs(data));
+// }, []);
+http://localhost:3000/api/payment/all

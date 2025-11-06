@@ -1,0 +1,25 @@
+#MONGO_URL=mongodb://admin:admin@40.81.242.60:27017/
+MONGO_URL =mongodb+srv://av457508:root@crtd.l9z1u5h.mongodb.net/
+CORS_ORIGIN=http://localhost:5173
+PORT=3000
+
+# access token 
+ACCESS_TOKEN_SECRET=yhHAiCRTDHaioK01
+ACCESS_TOKEN_EXPIRY=1d
+
+# refresh token
+REFRESH_TOKEN_SECRET=yhHAiCRTDHaioK01
+REFRESH_TOKEN_EXPIRY=7d
+
+# setting up reset password secret and expiry
+RESET_PASSWORD_SECRET=qwerrtyasdfgh_mnbvcxz
+RESET_PASSWORD_EXPIRY=1h
+
+#cloudinary setup
+CLOUDINARY_CLOUD_NAME=dki0glfup
+CLOUDINARY_API_KEY=432129586567944
+CLOUDINARY_API_SECRET=WrstP_Y6R0qnK1_-pmOPTVYBj10
+
+#forget password email
+EMAIL_USER=av457508@gmail.com
+EMAIL_PASS=xgnbqwqwsibbzvyp

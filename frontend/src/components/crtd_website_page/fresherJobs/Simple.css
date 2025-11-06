@@ -1,0 +1,208 @@
+/* Remove card animation on mobile view */
+@media (max-width: 479px) {
+  .card0 {
+    padding: 2rem !important;
+    border-radius: 20px !important;
+    gap: 2rem !important;
+  }
+  .box-one {
+    flex-direction: row !important;
+    justify-content: flex-start !important;
+    gap: 0.75rem !important;
+    padding: 1.5rem !important;
+    height: 200px !important;
+    min-height: 200px !important;
+    max-height: 200px !important;
+    background: #3767E299 !important;
+  }
+  .box-one:hover {
+    transform: none !important;
+    background-color: #3767E2 !important;
+    box-shadow: none !important;
+  }
+  .box-one:hover .box-icon,
+  .box-one:hover .box-text {
+    transform: none !important;
+  }
+  .box-text {
+    text-align: left !important;
+  }
+}
+/* Simple.css - With Hover Effects */
+.main {
+    width: 100%;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: white;
+    padding: 2rem 1rem;
+}
+
+.card0 {
+    width: 100%;
+    max-width: 1218px;
+    min-height: 637px;
+    display: flex;
+    flex-direction: column;
+    padding: 2rem 1rem;
+    border-radius: 10px;
+    gap: 1.25rem;
+    align-items: center;
+    box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+    background-image: linear-gradient(to right, #1E3C8F, #2152DA);
+}
+
+.card-title1 {
+    color: #F4F7FD;
+    font-size: 2rem;
+    text-align: center;
+    font-weight: 600;
+    padding: 0 1rem;
+}
+
+.box-one {
+    width: 100%;
+    max-width: 816px;
+    min-height: 116px;
+    background-color: #3767E2;
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    gap: 1rem;
+    margin: 0 1rem;
+    transition: all 0.3s ease;
+    /* Added for hover */
+    /* cursor: pointer; */
+    /* Added for hover */
+}
+
+.box-one:hover {
+    transform: translateX(15px);
+    /* Added hover effect */
+    background-color: #3f6ef5;
+    /* Added hover effect */
+    box-shadow: 5px 0 15px rgba(0, 0, 0, 0.2);
+    /* Added hover effect */
+}
+
+.box-icon {
+    width: 40px;
+    height: 40px;
+    transition: transform 0.3s ease;
+    /* Added for hover */
+}
+
+.box-one:hover .box-icon {
+    transform: translateX(10px);
+    /* Added hover effect */
+}
+
+.box-text {
+    font-size: 1.25rem;
+    font-weight: 500;
+    color: white;
+    text-align: center;
+    transition: transform 0.3s ease;
+    /* Added for hover */
+}
+
+.box-one:hover .box-text {
+    transform: translateX(10px);
+    /* Added hover effect */
+}
+
+/* Responsive adjustments */
+@media (min-width: 480px) {
+    .card-title1 {
+        font-size: 2.25rem;
+    }
+
+    .box-one {
+        flex-direction: row;
+        justify-content: flex-start;
+        gap: 0.375rem;
+        padding: 1.5rem;
+    }
+
+    .box-text {
+        text-align: left;
+    }
+}
+
+@media (min-width: 640px) {
+    .card-title1 {
+        font-size: 2.5rem;
+    }
+
+    .box-one {
+        min-height: 100px;
+    }
+
+    .box-text {
+        font-size: 1.5rem;
+    }
+}
+
+@media (min-width: 768px) {
+    .card0 {
+        height: auto;
+        padding: 3rem 2rem;
+    }
+
+    .card-title1 {
+        font-size: 2.75rem;
+    }
+
+    .box-one {
+        width: 90%;
+        height: 116px;
+        padding: 2rem;
+    }
+
+    .box-one:hover {
+        transform: translateX(20px);
+        /* Enhanced hover for tablet */
+    }
+
+    .box-one:hover .box-icon,
+    .box-one:hover .box-text {
+        transform: translateX(15px);
+        /* Enhanced hover for tablet */
+    }
+
+    .box-icon {
+        width: 50px;
+        height: 50px;
+    }
+}
+
+@media (min-width: 1024px) {
+    .card-title1 {
+        font-size: 36px;
+    }
+
+    .box-one {
+        width: 816px;
+    }
+
+    .box-one:hover {
+        transform: translateX(25px);
+        /* Enhanced hover for desktop */
+    }
+
+    .box-one:hover .box-icon,
+    .box-one:hover .box-text {
+        transform: translateX(20px);
+        /* Enhanced hover for desktop */
+    }
+}
+
+@media (min-width: 1280px) {
+    .card0 {
+        padding: 3rem 0;
+    }
+}
